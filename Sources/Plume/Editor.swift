@@ -346,6 +346,10 @@ public struct Editor: View {
     var bracketGuides: Bool = false
     /// Vertical guides at every completed indent level.
     var indentGuides: Bool = true
+    /// Brighten the indent guide at the caret's level across the contiguous
+    /// block it spans (Monaco `guides.highlightActiveIndentation`, on by
+    /// default). Follows `indentGuides`.
+    var highlightActiveIndentGuide: Bool = true
     /// Fires on every selection change.
     var onSelectionChange: ((EditorSelectionSnapshot) -> Void)?
     /// Formats the SELECTED text; ⌥⇧F with a
@@ -530,6 +534,7 @@ public struct Editor: View {
         fontLigatures: Bool = false,
         bracketGuides: Bool = false,
         indentGuides: Bool = true,
+        highlightActiveIndentGuide: Bool = true,
         onSelectionChange: ((EditorSelectionSnapshot) -> Void)? = nil,
         formatSelectionHandler: ((String) throws -> String?)? = nil,
         actions: [EditorAction] = [],
@@ -608,6 +613,7 @@ public struct Editor: View {
         self.fontLigatures = fontLigatures
         self.bracketGuides = bracketGuides
         self.indentGuides = indentGuides
+        self.highlightActiveIndentGuide = highlightActiveIndentGuide
         self.onSelectionChange = onSelectionChange
         self.formatSelectionHandler = formatSelectionHandler
         self.actions = actions
@@ -713,6 +719,7 @@ public struct Editor: View {
             fontLigatures: fontLigatures,
             bracketGuides: bracketGuides,
             indentGuides: indentGuides,
+            highlightActiveIndentGuide: highlightActiveIndentGuide,
             onSelectionChange: onSelectionChange,
             formatSelectionHandler: formatSelectionHandler,
             actions: actions,
@@ -1024,6 +1031,7 @@ struct EditorRepresentable: NSViewRepresentable {
     var fontLigatures: Bool = false
     var bracketGuides: Bool = false
     var indentGuides: Bool = true
+    var highlightActiveIndentGuide: Bool = true
     var onSelectionChange: ((EditorSelectionSnapshot) -> Void)?
     var formatSelectionHandler: ((String) throws -> String?)?
     var actions: [EditorAction] = []
@@ -1195,6 +1203,7 @@ struct EditorRepresentable: NSViewRepresentable {
         coordinator.detectIndentationIfNeeded(text)
         coordinator.applyTabStops(to: textView)
         coordinator.applyWordWrap(wordWrap, to: textView)
+        textView.refreshActiveIndentGuide()
         return root
     }
 
@@ -1493,6 +1502,10 @@ final class EditorTextView: NSTextView, NSViewToolTipOwner {
     /// The caret line's band, in text view coordinates. Written by
     /// `refreshLineBand`; the overview ruler mirrors it into the strip.
     private(set) var lineBandRect: NSRect = .zero
+    /// Last computed active indent guide; the draw pass paints its span.
+    /// Written by `refreshActiveIndentGuide` (caret moves, edits, indent
+    /// changes); the old/new column strips are invalidated when it moves.
+    private var activeGuide: ActiveIndentGuide?
     /// The registered tooltip rect's tag + the bounds it covers (re-registered
     /// when the view grows, so hovers work over newly revealed content).
     private var tooltipTag: NSView.ToolTipTag?
@@ -3090,6 +3103,293 @@ final class EditorTextView: NSTextView, NSViewToolTipOwner {
         }
     }
 
+    /// Monaco's `getActiveIndentGuide`: the indent level under the caret,
+    /// extended across the contiguous block of lines at that level. Two
+    /// edge cases match Monaco - a caret on a block opener highlights the
+    /// child level, and a caret on a closer highlights the parent level.
+    private struct ActiveIndentGuide {
+        var level: Int
+        /// 1-based first/last line of the span. The draw pass needs the
+        /// offsets as well; the cache compares the line span so a pure
+        /// offset shift (text typed before the block) refreshes quietly.
+        var startLine: Int
+        var endLine: Int
+        var startOffset: Int
+        var endOffset: Int
+    }
+
+    /// The active guide from the caret's line: a port of Monaco's
+    /// `GuidesTextModelPart.getActiveIndentGuide`, including its
+    /// whitespace-only line inference (`_getIndentLevelForWhitespaceLine`)
+    /// and nearest-content caches. Line data is the highlighter's
+    /// line-start ledger, so the walk stays O(the caret's block).
+    private func computeActiveIndentGuide(tabSize: Int) -> ActiveIndentGuide? {
+        guard let coordinator = editorCoordinator else { return nil }
+        let ns = string as NSString
+        let starts = coordinator.highlighter.lineStartOffsets
+        let lineCount = starts.count
+        let length = ns.length
+        guard lineCount > 0, length > 0 else { return nil }
+        let tabSize = max(tabSize, 1)
+        // Monaco asks for `selection.getPosition()` - the focus end, which
+        // AppKit exposes as the selection's affinity.
+        let selection = selectedRange()
+        let caretOffset =
+            selectionAffinity == .downstream ? NSMaxRange(selection) : selection.location
+        let caret = min(max(caretOffset, 0), length)
+        let caretIndex = coordinator.highlighter.lineNumber(ofUTF16Offset: caret) - 1
+        guard caretIndex >= 0, caretIndex < lineCount else { return nil }
+
+        // Monaco `computeIndentLevel`: leading-whitespace width in columns
+        // (a tab advances to the next stop), nil for a whitespace-only
+        // line. The line's own break is not content.
+        func contentIndent(of index: Int) -> Int? {
+            let start = min(starts[index], length)
+            var end = index + 1 < lineCount ? min(starts[index + 1], length) : length
+            if end > start {
+                switch ns.character(at: end - 1) {
+                case 10:
+                    end -= 1
+                    if end > start, ns.character(at: end - 1) == 13 { end -= 1 }
+                case 13:
+                    end -= 1
+                default:
+                    break
+                }
+            }
+            guard end > start else { return nil }
+            var columns = 0
+            var cursor = start
+            while cursor < end {
+                switch ns.character(at: cursor) {
+                case 32:
+                    columns += 1
+                case 9:
+                    columns = columns - columns % tabSize + tabSize
+                default:
+                    return columns
+                }
+                cursor += 1
+            }
+            return nil
+        }
+
+        /// Monaco `_getIndentLevelForWhitespaceLine` for a non-offSide
+        /// language (Plume has no folding rules).
+        func whitespaceLevel(above: Int, below: Int) -> Int {
+            guard above >= 0, below >= 0 else { return 0 }
+            if above < below { return 1 + above / tabSize }
+            if above == below { return (below + tabSize - 1) / tabSize }
+            return 1 + below / tabSize
+        }
+
+        // Monaco resolves a whitespace-only caret line's nearest content
+        // neighbours incrementally; the caches keep the up/down walk O(1)
+        // per line instead of rescanning the blank run each step.
+        var upAboveIndex = -2
+        var upAboveIndent = -1
+        var upBelowIndex = -2
+        var upBelowIndent = -1
+        var downAboveIndex = -2
+        var downAboveIndent = -1
+        var downBelowIndex = -2
+        var downBelowIndent = -1
+
+        func resolveUp(_ index: Int) {
+            if upAboveIndex != -1, upAboveIndex == -2 || upAboveIndex > index {
+                upAboveIndex = -1
+                upAboveIndent = -1
+                var candidate = index - 1
+                while candidate >= 0 {
+                    if let columns = contentIndent(of: candidate) {
+                        upAboveIndex = candidate
+                        upAboveIndent = columns
+                        break
+                    }
+                    candidate -= 1
+                }
+            }
+            if upBelowIndex == -2 {
+                upBelowIndex = -1
+                upBelowIndent = -1
+                var candidate = index + 1
+                while candidate < lineCount {
+                    if let columns = contentIndent(of: candidate) {
+                        upBelowIndex = candidate
+                        upBelowIndent = columns
+                        break
+                    }
+                    candidate += 1
+                }
+            }
+        }
+
+        func resolveDown(_ index: Int) {
+            if downAboveIndex == -2 {
+                downAboveIndex = -1
+                downAboveIndent = -1
+                var candidate = index - 1
+                while candidate >= 0 {
+                    if let columns = contentIndent(of: candidate) {
+                        downAboveIndex = candidate
+                        downAboveIndent = columns
+                        break
+                    }
+                    candidate -= 1
+                }
+            }
+            if downBelowIndex != -1,
+                downBelowIndex == -2 || downBelowIndex < index
+            {
+                downBelowIndex = -1
+                downBelowIndent = -1
+                var candidate = index + 1
+                while candidate < lineCount {
+                    if let columns = contentIndent(of: candidate) {
+                        downBelowIndex = candidate
+                        downBelowIndent = columns
+                        break
+                    }
+                    candidate += 1
+                }
+            }
+        }
+
+        var startIndex = caretIndex
+        var endIndex = caretIndex
+        var indent = 0
+        var initialIndent = 0
+        var goUp = true
+        var goDown = true
+        var distance = 0
+        while goUp || goDown {
+            if distance > 50_000 { break }
+            let up = caretIndex - distance
+            let down = caretIndex + distance
+            if distance > 1, up < 0 { goUp = false }
+            if distance > 1, down >= lineCount { goDown = false }
+
+            var upLevel: Int?
+            var downLevel: Int?
+            if goUp, up >= 0 {
+                if let columns = contentIndent(of: up) {
+                    upBelowIndex = up
+                    upBelowIndent = columns
+                    upLevel = (columns + tabSize - 1) / tabSize
+                } else {
+                    resolveUp(up)
+                    upLevel = whitespaceLevel(
+                        above: upAboveIndent, below: upBelowIndent)
+                }
+            }
+            if goDown, down < lineCount {
+                if let columns = contentIndent(of: down) {
+                    downAboveIndex = down
+                    downAboveIndent = columns
+                    downLevel = (columns + tabSize - 1) / tabSize
+                } else {
+                    resolveDown(down)
+                    downLevel = whitespaceLevel(
+                        above: downAboveIndent, below: downBelowIndent)
+                }
+            }
+
+            if distance == 0 {
+                initialIndent = upLevel ?? 0
+                distance += 1
+                continue
+            }
+            if distance == 1 {
+                if let downLevel, initialIndent + 1 == downLevel {
+                    // Beginning of a scope: the child guide wins.
+                    goUp = false
+                    startIndex = down
+                    endIndex = down
+                    indent = downLevel
+                    distance += 1
+                    continue
+                }
+                if let upLevel, upLevel - 1 == initialIndent {
+                    // End of a scope: the parent guide wins.
+                    goDown = false
+                    startIndex = up
+                    endIndex = up
+                    indent = upLevel
+                    distance += 1
+                    continue
+                }
+                startIndex = caretIndex
+                endIndex = caretIndex
+                indent = initialIndent
+                if indent == 0 { break }
+            }
+            if goUp {
+                if let upLevel, upLevel >= indent {
+                    startIndex = up
+                } else {
+                    goUp = false
+                }
+            }
+            if goDown {
+                if let downLevel, downLevel >= indent {
+                    endIndex = down
+                } else {
+                    goDown = false
+                }
+            }
+            distance += 1
+        }
+        guard indent > 0, startIndex >= 0, endIndex >= startIndex else {
+            return nil
+        }
+        let startOffset = starts[startIndex]
+        let endOffset = endIndex + 1 < lineCount ? starts[endIndex + 1] : length
+        return ActiveIndentGuide(
+            level: indent,
+            startLine: startIndex + 1,
+            endLine: endIndex + 1,
+            startOffset: startOffset,
+            endOffset: endOffset)
+    }
+
+    /// Narrow vertical strip an active guide at `level` occupies, used to
+    /// repaint just that column instead of the whole text on caret moves.
+    private func indentGuideStrip(level: Int) -> NSRect? {
+        guard level > 0, let coordinator = editorCoordinator else { return nil }
+        let tabSize = max(coordinator.indent.tabSize, 1)
+        let unitWidth = coordinator.spaceWidth(for: font ?? Self.fallbackFont) * CGFloat(tabSize)
+        let guideX = (textContainerOrigin.x + CGFloat(level - 1) * unitWidth).rounded()
+        return NSRect(x: guideX - 1, y: visibleRect.minY, width: 3, height: visibleRect.height)
+    }
+
+    /// Recomputes the active guide and repaints its old/new column strips
+    /// when it changed. Called on caret moves, after edits, and when the
+    /// indent unit changes.
+    func refreshActiveIndentGuide() {
+        guard let coordinator = editorCoordinator else { return }
+        let enabled =
+            coordinator.parent.indentGuides
+            && coordinator.parent.highlightActiveIndentGuide
+        let next =
+            enabled
+            ? computeActiveIndentGuide(tabSize: max(coordinator.indent.tabSize, 1))
+            : nil
+        let previous = activeGuide
+        // Same level and line span = same pixels, even if an edit before
+        // the block shifted the UTF-16 offsets. Store the fresh offsets
+        // for the next paint without invalidating anything.
+        let sameSpan =
+            previous?.level == next?.level
+            && previous?.startLine == next?.startLine
+            && previous?.endLine == next?.endLine
+        activeGuide = next
+        guard !sameSpan else { return }
+        for level in [previous?.level, next?.level] {
+            guard let level, let strip = indentGuideStrip(level: level) else { continue }
+            setNeedsDisplay(strip)
+        }
+    }
+
     /// Faint vertical guides at every completed indent level of each
     /// visible line fragment, drawn VS Code-style: one pixel-aligned bar
     /// per level at the indent column (`baseX + level * spaceWidth *
@@ -3097,7 +3397,11 @@ final class EditorTextView: NSTextView, NSViewToolTipOwner {
     /// whitespace is walked unit by unit against the configured
     /// `tabSize`: every `tabSize` spaces - or a literal tab, which
     /// renders at `tabSize` columns - completes one level. Wrapped
-    /// continuations carry no leading whitespace and get none.
+    /// continuations carry no leading whitespace and get none. Monaco's
+    /// `highlightActiveIndentation` additionally paints a brighter bar
+    /// over the caret's level across the block's full extent - drawn
+    /// independently of the faint spans, so whitespace-only and
+    /// partially indented lines inside the block get it too.
     private func drawIndentGuides(dirtyRect: NSRect) {
         guard let coordinator = editorCoordinator, coordinator.parent.indentGuides,
             let layoutManager = layoutManager, let container = textContainer,
@@ -3109,7 +3413,7 @@ final class EditorTextView: NSTextView, NSViewToolTipOwner {
         let spaceWidth = coordinator.spaceWidth(for: font ?? Self.fallbackFont)
         let unitWidth = spaceWidth * CGFloat(tabSize)
         let guideColor = EditorTheme.textPrimaryNS.withAlphaComponent(0.15)
-        guideColor.setFill()
+        let activeColor = EditorTheme.textPrimaryNS.withAlphaComponent(0.42)
         let bounding = dirtyRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
         let glyphRange = layoutManager.glyphRange(forBoundingRect: bounding, in: container)
         var index = glyphRange.location
@@ -3220,8 +3524,51 @@ final class EditorTextView: NSTextView, NSViewToolTipOwner {
         }
         runs.append(contentsOf: live.values)
         for span in runs {
+            guideColor.setFill()
             NSRect(x: span.guideX, y: span.minY, width: 1, height: span.maxY - span.minY).fill()
         }
+        guard coordinator.parent.highlightActiveIndentGuide, let active = activeGuide
+        else { return }
+        // Only pay for the visible-fragment scan when the bar's column is
+        // inside the repaint region (the usual case is a caret-move
+        // invalidation of that very column).
+        let activeX = (textContainerOrigin.x + CGFloat(active.level - 1) * unitWidth).rounded()
+        guard activeX >= dirtyRect.minX - 1, activeX <= dirtyRect.maxX + 1 else { return }
+        // The bright bar spans the block's FULL extent, including the
+        // whitespace-only and partially indented lines whose own
+        // completed-level spans are absent. Derive its visible y range
+        // from the fragments under the viewport (not from the possibly
+        // narrow dirty rect a column invalidation asked us to repaint).
+        let visibleGlyphs = layoutManager.glyphRange(
+            forBoundingRect: visibleRect.offsetBy(
+                dx: -textContainerOrigin.x, dy: -textContainerOrigin.y),
+            in: container)
+        var activeTop = CGFloat.greatestFiniteMagnitude
+        var activeBottom = -CGFloat.greatestFiniteMagnitude
+        var activeCursor = visibleGlyphs.location
+        let activeEnd = NSMaxRange(visibleGlyphs)
+        while activeCursor < activeEnd {
+            var fragmentGlyphs = NSRange()
+            let fragment = layoutManager.lineFragmentRect(
+                forGlyphAt: activeCursor, effectiveRange: &fragmentGlyphs)
+            let chars = layoutManager.characterRange(
+                forGlyphRange: fragmentGlyphs, actualGlyphRange: nil)
+            guard chars.location < length else { break }
+            let clamped = NSRange(
+                location: chars.location, length: min(chars.length, length - chars.location))
+            guard clamped.length > 0 else { break }
+            if clamped.location >= active.startOffset, clamped.location < active.endOffset {
+                let lineTop = fragment.minY + textContainerOrigin.y
+                activeTop = min(activeTop, lineTop)
+                activeBottom = max(activeBottom, lineTop + fragment.height)
+            }
+            activeCursor = NSMaxRange(fragmentGlyphs)
+        }
+        guard activeBottom > activeTop else { return }
+        activeColor.setFill()
+        NSRect(
+            x: activeX, y: activeTop, width: 1, height: activeBottom - activeTop
+        ).fill()
     }
 
     /// Recomputes the caret line's band and invalidates the old and new
@@ -3232,7 +3579,8 @@ final class EditorTextView: NSTextView, NSViewToolTipOwner {
         // non-empty (the caret line is selected; the box would fight the
         // wash), so the band rect collapses to nothing until the caret
         // stands alone again.
-        lineBandRect = selectedRange().length > 0
+        lineBandRect =
+            selectedRange().length > 0
             ? .zero : Self.computeLineBand(for: self)
         if previous != lineBandRect {
             setNeedsDisplay(previous.insetBy(dx: -2, dy: -2))
@@ -3679,6 +4027,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, @preconcurrency NST
                 [.paragraphStyle: style]) { _, new in new }
             refreshStyling(in: textView)
             textView.needsDisplay = true
+            (textView as? EditorTextView)?.refreshActiveIndentGuide()
         }
     }
     /// Applies the wrap mode: `.on` tracks the text
@@ -3933,6 +4282,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, @preconcurrency NST
         reportContentHeight(textView)
         invalidateGutter()
         (textView as? EditorTextView)?.refreshLineBand()
+        (textView as? EditorTextView)?.refreshActiveIndentGuide()
         guard !textView.hasMarkedText() else { return }
         updateBracketHighlight(in: textView)
         updateWordHighlight(in: textView)
@@ -3952,6 +4302,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, @preconcurrency NST
         signatureHelp.selectionChanged(textView)
         reportStats(in: textView)
         (textView as? EditorTextView)?.refreshLineBand()
+        (textView as? EditorTextView)?.refreshActiveIndentGuide()
         updateBracketHighlight(in: textView)
         updateWordHighlight(in: textView)
         // Caret-line strip in the gutter (renderLineHighlight
@@ -4162,6 +4513,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, @preconcurrency NST
         reportStats(in: textView)
         reportContentHeight(textView)
         invalidateGutter()
+        (textView as? EditorTextView)?.refreshActiveIndentGuide()
     }
 
     func reportContentHeight(_ textView: NSTextView?) {

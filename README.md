@@ -69,7 +69,11 @@ indentation/wrapping - built once, consumed by Canoe (API client) and Runlet
   `hideCursorInOverviewRuler`, `cursorSurroundingLines` (jump targets
   keep context lines visible), `fontLigatures`, and
   `guides.bracketPairs` (vertical guides spanning pairs, tinted by
-  depth).
+  depth). `highlightActiveIndentGuide` (on by default, Monaco's
+  `guides.highlightActiveIndentation`) brightens the guide at the
+  caret's level across its contiguous block - including blank and
+  partially indented lines, and opener/closer lines where the adjacent
+  level wins.
 - **Editing assists** (more Monaco parity): ⌃K delete-to-line-end,
   gutter drag selects whole lines, ⌘⌥Enter / ⌘⌥⇧Enter replace
   one/all while the find bar is up, ⌃-wheel editor zoom
