@@ -289,10 +289,11 @@ public struct Editor: View {
     /// characters when false.
     var insertSpaces: Bool = true
     /// Infer `tabSize`/`insertSpaces` from the document's leading
-    /// whitespace on first fill; the
-    /// host-passed values are the fallback. Off by default (Plume's
-    /// surfaces are single-purpose bodies, not arbitrary files).
-    var detectIndentation: Bool = false
+    /// whitespace (Monaco's model default). Re-inferred whenever the host
+    /// replaces the whole text, so a body/request switch adapts; the
+    /// host-passed values are the fallback for a document without a clear
+    /// style. A host with a fixed indent unit turns it off.
+    var detectIndentation: Bool = true
     /// Line wrapping. `.on` keeps the historic
     /// fill-the-container behavior; `.off`/`.column(_)` scroll or wrap
     /// horizontally instead.
@@ -509,7 +510,7 @@ public struct Editor: View {
         showsOverviewRuler: Bool = false,
         tabSize: Int = 2,
         insertSpaces: Bool = true,
-        detectIndentation: Bool = false,
+        detectIndentation: Bool = true,
         wordWrap: EditorWordWrap = .on,
         rulers: [Int] = [],
         renderLineHighlight: EditorLineHighlightMode = .line,
@@ -1197,10 +1198,9 @@ struct EditorRepresentable: NSViewRepresentable {
 
         // Initial fill through the standard pipeline: setting the storage
         // fires the text-storage delegate, which parses and paints.
+        // `replaceAll` also infers the document's indent style.
         coordinator.replaceAll(text, in: textView)
-        // Detection runs after the fill (the document decides), then the
-        // tab stops and wrap follow the possibly-overridden config.
-        coordinator.detectIndentationIfNeeded(text)
+        // The tab stops and wrap follow the possibly-overridden config.
         coordinator.applyTabStops(to: textView)
         coordinator.applyWordWrap(wordWrap, to: textView)
         textView.refreshActiveIndentGuide()
@@ -4099,12 +4099,13 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, @preconcurrency NST
         }
     }
 
-    /// First-fill detection: the majority
-    /// style of the document's leading whitespace wins; for spaces, the
-    /// GCD of leading runs (clamped 1...8) is the unit.
+    /// Infers the document's indent style from its leading whitespace and
+    /// re-infers it on every external full-text fill: the majority style
+    /// wins; for spaces, the GCD of leading runs (clamped 1...8) is the
+    /// unit. A document without a clear style leaves the host's fallback
+    /// (and detection) in place.
     func detectIndentationIfNeeded(_ text: String) {
-        guard parent.detectIndentation, !didDetectIndentation, !text.isEmpty else { return }
-        didDetectIndentation = true
+        guard parent.detectIndentation, !text.isEmpty else { return }
         var tabLines = 0
         var spaceLines = 0
         var runGCD = 0
@@ -4123,7 +4124,11 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, @preconcurrency NST
             indent.insertSpaces = false
         } else if spaceLines > tabLines, runGCD > 0 {
             indent.tabSize = min(max(runGCD, 1), 8)
+            indent.insertSpaces = true
+        } else {
+            return
         }
+        didDetectIndentation = true
     }
     private static func gcd(_ first: Int, _ second: Int) -> Int {
         var first = first
@@ -4274,6 +4279,13 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, @preconcurrency NST
         }
         parent.text = textView.string
         lastSyncText = textView.string
+        // An editor created empty has not seen a style yet: the first real
+        // content (paste/typing) settles it. Detection stays pending until
+        // the document shows a clear indent style.
+        if !didDetectIndentation, !textView.hasMarkedText() {
+            detectIndentationIfNeeded(textView.string)
+            applyTabStops(to: textView)
+        }
         // Suggest stays live during IME (candidate refilters are harmless);
         // bracket/word highlights write temporary attributes that would
         // fight the composition's own marked-range styling, so they wait.
@@ -4508,6 +4520,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, @preconcurrency NST
         let length = storage.length
         let caret = selection.location == NSNotFound ? length : min(max(selection.location, 0), length)
         textView.setSelectedRange(NSRange(location: caret, length: 0))
+        detectIndentationIfNeeded(text)
         lastRestyleKey = parent.restyleKey
         lastSyntax = parent.syntax
         reportStats(in: textView)

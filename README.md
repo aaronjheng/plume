@@ -38,7 +38,8 @@ indentation/wrapping - built once, consumed by Canoe (API client) and Runlet
   query history, invalid-regex hint, and a retained last search so
   ⌘G/⌘⇧G still navigate after the bar is dismissed.
 - **Indentation & wrapping**: `tabSize`/`insertSpaces`/
-  `detectIndentation` (indent guides track literal tabs too), `wordWrap`
+  `detectIndentation` (detected from the document by default; indent
+  guides track literal tabs too), `wordWrap`
   (`.on`/`.off`/`.column(n)`), and go-to-line accepting `line:column`.
 - **Navigation**: F8/Shift+F8 diagnostic jumps, ⌃⌘D/⌃⌘⇧D word-occurrence
   selection (⌘D keeps duplicate-lines), editor-local zoom
