@@ -2,7 +2,7 @@ import AppKit
 import Plume
 import SwiftTreeSitter
 
-/// Paint walks for the bundled bash/lua profiles, structured after the
+/// Paint walks for the bundled bash/lua/css profiles, structured after the
 /// core package's JSON/XML/JS walks: depth-first recursion, node types
 /// in, role colors out, unknown nodes fall through to their children so
 /// grammar drift costs a color, never a crash. Colors read from the
@@ -87,6 +87,57 @@ enum LanguagePaints {
                 leaf(node, NSColor(EditorTheme.syntaxKeyword), length, &cursor, &runs)
             } else {
                 forEachChild(node) { lua(node: $0, length: length, cursor: &cursor, runs: &runs) }
+            }
+        }
+    }
+
+    // MARK: - CSS
+
+    /// Anonymous CSS tokens that read as keywords: the media/supports
+    /// query connectives plus the at-rule literals that their statements
+    /// spell out directly (other at-rules come through the named
+    /// `at_keyword` node instead). Anything not on the list falls through
+    /// to the generic recursion.
+    private static let cssKeywordTokens: Set<String> = [
+        "and", "or", "not", "only",
+        "@media", "@charset", "@namespace", "@keyframes", "@supports", "@scope",
+    ]
+
+    static func css(
+        node: Node, length: Int, cursor: inout Int, runs: inout [(NSRange, NSColor)]
+    ) {
+        guard let type = node.nodeType, !node.isMissing else { return }
+        switch type {
+        case "comment", "js_comment":
+            leaf(node, NSColor(EditorTheme.syntaxComment ?? EditorTheme.syntaxPlain), length, &cursor, &runs)
+        case "string_value":
+            leaf(node, NSColor(EditorTheme.syntaxString), length, &cursor, &runs)
+        case "integer_value", "float_value", "color_value":
+            leaf(node, NSColor(EditorTheme.syntaxNumber), length, &cursor, &runs)
+        case "property_name", "class_name", "id_name", "attribute_name",
+            "feature_name", "keyframes_name":
+            leaf(node, NSColor(EditorTheme.syntaxKey), length, &cursor, &runs)
+        case "function_name":
+            // `var`, `calc`, `rgb` read as one function-colored surface,
+            // matching the lua/JS callee treatment.
+            leaf(node, NSColor(EditorTheme.syntaxFunction ?? EditorTheme.syntaxKey), length, &cursor, &runs)
+        case "tag_name", "at_keyword", "important", "important_value", "from", "to":
+            leaf(node, NSColor(EditorTheme.syntaxKeyword), length, &cursor, &runs)
+        default:
+            if node.childCount == 0 {
+                if !node.isNamed {
+                    if cssKeywordTokens.contains(type) {
+                        leaf(node, NSColor(EditorTheme.syntaxKeyword), length, &cursor, &runs)
+                    } else {
+                        // Delimiters and selector punctuation (`{ } : ; , . #`).
+                        leaf(node, NSColor(EditorTheme.syntaxPlain), length, &cursor, &runs)
+                    }
+                }
+                // Other named leaves (plain values like `solid` or named
+                // colors) stay the default text color: the walk sees node
+                // types, not token text.
+            } else {
+                forEachChild(node) { css(node: $0, length: length, cursor: &cursor, runs: &runs) }
             }
         }
     }

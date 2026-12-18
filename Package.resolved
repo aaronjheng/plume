@@ -1,5 +1,5 @@
 {
-  "originHash" : "9345ec00ff68ee44216d38b412da0f08ed00fc0a80b965ba7949e8896cfbb9ac",
+  "originHash" : "6eb2537ca5e02535779fa352604230f1ccd01690284f4ac010e8316d9aea230c",
   "pins" : [
     {
       "identity" : "swift-tree-sitter",
@@ -26,6 +26,14 @@
       "state" : {
         "revision" : "a06c2e4415e9bc0346c6b86d401879ffb44058f7",
         "version" : "0.25.1"
+      }
+    },
+    {
+      "identity" : "tree-sitter-css",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/iliaskarim/tree-sitter-css",
+      "state" : {
+        "revision" : "aa3547c32b9be335c825f8d149b3e70767a3cfca"
       }
     },
     {

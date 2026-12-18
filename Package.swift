@@ -11,7 +11,7 @@ import PackageDescription
 // token color is resolved from the host's `EditorTheme`, and custom
 // languages are host-side `SyntaxProfile`s over SwiftTreeSitter.
 // `PlumeLanguages` layers preset profiles for the common embedded
-// languages (json, xml, html, javascript, bash, lua) on top, so hosts
+// languages (json, xml, html, css, javascript, bash, lua) on top, so hosts
 // get working highlighting with zero per-language setup.
 let package = Package(
     name: "Plume",
@@ -28,6 +28,11 @@ let package = Package(
         .package(url: "https://github.com/tree-sitter/tree-sitter-bash", from: "0.25.1"),
         .package(url: "https://github.com/tree-sitter-grammars/tree-sitter-lua", revision: "591977fe1e8e24cdf9d94d3bfe2593e06b90c973"),
         .package(url: "https://github.com/tree-sitter/tree-sitter-html", from: "0.23.2"),
+        // Upstream v0.25.0's manifest misses src/scanner.c when SwiftPM
+        // evaluates it outside the package dir (external scanner never
+        // links). This is PR #99's single-commit fix atop v0.25.0;
+        // switch back to upstream once it merges.
+        .package(url: "https://github.com/iliaskarim/tree-sitter-css", revision: "aa3547c32b9be335c825f8d149b3e70767a3cfca"),
     ],
     targets: [
         .target(
@@ -47,6 +52,7 @@ let package = Package(
                 .product(name: "TreeSitterBash", package: "tree-sitter-bash"),
                 .product(name: "TreeSitterLua", package: "tree-sitter-lua"),
                 .product(name: "TreeSitterHTML", package: "tree-sitter-html"),
+                .product(name: "TreeSitterCSS", package: "tree-sitter-css"),
             ],
             swiftSettings: [.swiftLanguageMode(.v6)]),
     ]

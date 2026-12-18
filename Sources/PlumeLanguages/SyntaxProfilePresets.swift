@@ -1,6 +1,7 @@
 import Plume
 import SwiftTreeSitter
 import TreeSitterBash
+import TreeSitterCSS
 import TreeSitterHTML
 import TreeSitterJSON
 import TreeSitterJavaScript
@@ -52,6 +53,27 @@ extension SyntaxProfile {
         },
         commentStyle: .block(open: "<!--", close: "-->"),
         brackets: SyntaxProfile.defaultBrackets + [SyntaxProfile.BracketPair(open: "<", close: ">")])
+
+    /// CSS: element names and at-rules (`@media`) keyword-colored,
+    /// class/id/attribute names key-colored, numbers/units/hex colors
+    /// number-colored, `!important` and the query connectives
+    /// (`and`/`or`/`not`/`only`) and keyframe `from`/`to` keywords,
+    /// function names (`var`, `calc`) function-colored, strings in the
+    /// shared token colors, value keywords (`solid`, named colors) and
+    /// punctuation in the shared plain/default surfaces. Block `/* */`
+    /// comments (the only kind; ⌘/ and ⇧⌥A both wrap them). Auto-pairs
+    /// `{ }` on top of the default set (rule blocks); no `{{` template
+    /// token exists here to protect. A trailing `{` indents the next
+    /// line.
+    public static let css = SyntaxProfile(
+        id: "css",
+        language: { tree_sitter_css().map { Language($0) } },
+        paint: { root, length, cursor, runs in
+            LanguagePaints.css(node: root, length: length, cursor: &cursor, runs: &runs)
+        },
+        commentStyle: .block(open: "/*", close: "*/"),
+        brackets: SyntaxProfile.defaultBrackets + [SyntaxProfile.BracketPair(open: "{", close: "}")],
+        onEnterRules: [SyntaxProfile.OnEnterRule(pattern: ".*\\{\\s*$", action: .indent)])
 
     /// JavaScript: strings/numbers/comments in the shared token colors,
     /// keyword tokens, and the callee side of every call
