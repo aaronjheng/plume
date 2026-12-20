@@ -219,7 +219,7 @@ final class SourceHighlighter {
         guard let tree, let root = tree.rootNode else { return nil }
         let start = Self.byteOffset(ofUTF16Offset: min(max(range.location, 0), 1 << 28))
         let end = Self.byteOffset(ofUTF16Offset: min(max(NSMaxRange(range), 0), 1 << 28))
-        guard var node = root.descendant(in: UInt32(start)..<UInt32(max(end, start)))
+        guard let node = root.descendant(in: UInt32(start)..<UInt32(max(end, start)))
         else { return nil }
         var ranges: [NSRange] = []
         var current: Node? = node

@@ -158,7 +158,7 @@ final class EditorOverviewRulerView: NSView {
         // and off entirely under `hideCursorInOverviewRuler`. Height is
         // Monaco's `2 * pixelRatio`.
         if !hidesCursor, let layoutManager = textView.layoutManager,
-            let container = textView.textContainer
+            textView.textContainer != nil
         {
             let nsString = textView.string as NSString
             let caret = min(textView.selectedRange().location, nsString.length)

@@ -40,7 +40,15 @@ let package = Package(
             dependencies: [
                 .product(name: "SwiftTreeSitter", package: "swift-tree-sitter"),
             ],
-            swiftSettings: [.swiftLanguageMode(.v6)]),
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+                // The editor is a main-thread AppKit pipeline end to end
+                // (NSTextView, text-storage edits, tree-sitter parsing on
+                // the main actor). Defaulting the package to MainActor
+                // isolation (SE-0466) makes that contract explicit and
+                // removes every nonisolated(unsafe) escape hatch.
+                .defaultIsolation(MainActor.self),
+            ]),
         .target(
             name: "PlumeLanguages",
             dependencies: [
@@ -54,6 +62,9 @@ let package = Package(
                 .product(name: "TreeSitterHTML", package: "tree-sitter-html"),
                 .product(name: "TreeSitterCSS", package: "tree-sitter-css"),
             ],
-            swiftSettings: [.swiftLanguageMode(.v6)]),
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+                .defaultIsolation(MainActor.self),
+            ]),
     ]
 )

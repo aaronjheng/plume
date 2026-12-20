@@ -2220,7 +2220,7 @@ final class EditorTextView: NSTextView, NSViewToolTipOwner {
         // Middle button pastes at the clicked position (X11/terminal
         // muscle memory); any other non-primary button falls through.
         guard event.type == .otherMouseDown, event.buttonNumber == 2,
-            isEditable, let text = NSPasteboard(name: .findPboard).string(forType: .string),
+            isEditable, let text = NSPasteboard(name: .find).string(forType: .string),
             !text.isEmpty,
             let layoutManager, let container = textContainer
         else {
@@ -2494,7 +2494,6 @@ final class EditorTextView: NSTextView, NSViewToolTipOwner {
             let line =
                 ns.substring(with: NSRange(location: charRange.location, length: clampedLength))
                 as NSString
-            let lineLength = max(line.length, 1)
             for position in 0..<line.length {
                 let offset = charRange.location + position
                 guard offset < length else { break }
@@ -3765,14 +3764,6 @@ final class EditorTextView: NSTextView, NSViewToolTipOwner {
     /// they never see this flag - pairing never touches composed text,
     /// whatever replacementRange the input method passes.
     private var isTypingKeystroke = false
-
-    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
-    }
-
-    override func unmarkText() {
-        super.unmarkText()
-    }
 
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
         // Read-only interception first: every

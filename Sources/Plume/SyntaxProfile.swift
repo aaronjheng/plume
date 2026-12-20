@@ -93,8 +93,10 @@ public struct SyntaxProfile: Equatable, Sendable {
     /// editor to annotation-only for this profile.
     public let language: @Sendable () -> Language?
     /// Walks a parsed tree into (range, color) runs. Receives the root node
-    /// and the document's UTF-16 length; must append runs in order.
-    public let paint: @Sendable (_ root: Node, _ length: Int, _ cursor: inout Int, _ runs: inout [(NSRange, NSColor)]) -> Void
+    /// and the document's UTF-16 length; must append runs in order. Paint
+    /// runs on the main actor beside the editor pipeline (it reads the
+    /// `EditorTheme` tokens); `@Sendable` keeps the profile itself sendable.
+    public let paint: @MainActor @Sendable (_ root: Node, _ length: Int, _ cursor: inout Int, _ runs: inout [(NSRange, NSColor)]) -> Void
     public let commentStyle: CommentStyle
     /// Block-comment pair for ⇧⌥A; see `BlockComment`.
     public let blockComment: BlockComment?
@@ -134,7 +136,10 @@ public struct SyntaxProfile: Equatable, Sendable {
     public init(
         id: String,
         language: @escaping @Sendable () -> Language?,
-        paint: @escaping @Sendable (_ root: Node, _ length: Int, _ cursor: inout Int, _ runs: inout [(NSRange, NSColor)]) -> Void,
+        paint:
+            @escaping @MainActor @Sendable (
+                _ root: Node, _ length: Int, _ cursor: inout Int, _ runs: inout [(NSRange, NSColor)]
+            ) -> Void,
         commentStyle: CommentStyle,
         brackets: [BracketPair] = SyntaxProfile.defaultBrackets,
         autoClosing: AutoClosingMode = .languageDefined,

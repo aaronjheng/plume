@@ -35,11 +35,11 @@ public enum EditorFontBalancing {
     // MARK: State
 
     /// The derived file's URL (nil until installed).
-    private nonisolated(unsafe) static var registeredFontURL: URL?
+    private static var registeredFontURL: URL?
     /// Registered descriptors by weight trait, from the patched file.
-    private nonisolated(unsafe) static var weightDescriptors: [CTFontDescriptor] = []
+    private static var weightDescriptors: [CTFontDescriptor] = []
     /// The units the ascent was rebalanced to (for diagnostics).
-    private nonisolated(unsafe) static var installedForMultiple: CGFloat = 0
+    private static var installedForMultiple: CGFloat = 0
 
     // MARK: Installation
 
