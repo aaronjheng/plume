@@ -1,5 +1,6 @@
-import AppKit
-import SwiftUI
+public import AppKit
+public import CoreGraphics
+public import SwiftUI
 
 /// Plume's chrome seam: the ONLY place the editor files (`Editor*`,
 /// `SyntaxHighlight`, `EditorFont`, `EditorButtons`) read the host's theme.

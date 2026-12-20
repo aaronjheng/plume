@@ -1,5 +1,6 @@
-import AppKit
-import SwiftUI
+public import AppKit
+public import Foundation
+public import SwiftUI
 
 /// Whitespace-visibility mode.
 public enum WhitespaceMode: Equatable, Sendable {

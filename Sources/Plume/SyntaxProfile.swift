@@ -1,5 +1,6 @@
-import AppKit
-import SwiftTreeSitter
+public import AppKit
+public import Foundation
+public import SwiftTreeSitter
 
 /// A syntax the generic editor can highlight and comment: a tree-sitter
 /// grammar plus its paint walk. The package is host-neutral by design - it

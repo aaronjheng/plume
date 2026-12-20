@@ -1,5 +1,6 @@
-import AppKit
-import SwiftUI
+public import AppKit
+public import Foundation
+public import SwiftUI
 
 /// The kind of a `EditorDocumentSymbol`, shown as a small label in the
 /// outline list (Monaco's symbol kind).

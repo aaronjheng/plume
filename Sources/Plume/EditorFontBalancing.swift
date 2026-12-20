@@ -1,4 +1,5 @@
-import AppKit
+public import AppKit
+public import CoreGraphics
 import CoreText
 import Foundation
 

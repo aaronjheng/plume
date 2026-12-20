@@ -1,5 +1,6 @@
-import AppKit
-import SwiftUI
+public import AppKit
+public import Foundation
+public import SwiftUI
 
 /// One signature to show for a call (Monaco's `SignatureHelp`): the
 /// signature text, which parameter is active, and an optional note.

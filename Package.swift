@@ -21,7 +21,7 @@ let package = Package(
         .library(name: "PlumeLanguages", targets: ["PlumeLanguages"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/tree-sitter/swift-tree-sitter", .exact("0.10.0")),
+        .package(url: "https://github.com/tree-sitter/swift-tree-sitter", exact: "0.10.0"),
         .package(url: "https://github.com/tree-sitter/tree-sitter-json", from: "0.24.8"),
         .package(url: "https://github.com/tree-sitter/tree-sitter-javascript", revision: "8d2992c1071befdc0146e9e1d335d9f50f459030"),
         .package(url: "https://github.com/tree-sitter-grammars/tree-sitter-xml", from: "0.7.0"),
@@ -48,6 +48,17 @@ let package = Package(
                 // isolation (SE-0466) makes that contract explicit and
                 // removes every nonisolated(unsafe) escape hatch.
                 .defaultIsolation(MainActor.self),
+                // The strictness set the host apps build with; keeping the
+                // library at the same bar means host fallout surfaces here
+                // first. NonisolatedNonsendingByDefault and
+                // InferIsolatedConformances pair with the MainActor default;
+                // InternalImportsByDefault forces `public import` on the
+                // imports that leak into public API (SwiftTreeSitter types).
+                .enableUpcomingFeature("MemberImportVisibility"),
+                .enableUpcomingFeature("ExistentialAny"),
+                .enableUpcomingFeature("InferIsolatedConformances"),
+                .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+                .enableUpcomingFeature("InternalImportsByDefault"),
             ]),
         .target(
             name: "PlumeLanguages",
@@ -65,6 +76,11 @@ let package = Package(
             swiftSettings: [
                 .swiftLanguageMode(.v6),
                 .defaultIsolation(MainActor.self),
+                .enableUpcomingFeature("MemberImportVisibility"),
+                .enableUpcomingFeature("ExistentialAny"),
+                .enableUpcomingFeature("InferIsolatedConformances"),
+                .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+                .enableUpcomingFeature("InternalImportsByDefault"),
             ]),
     ]
 )

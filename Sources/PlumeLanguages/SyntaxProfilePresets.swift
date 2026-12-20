@@ -1,5 +1,5 @@
-import Plume
-import SwiftTreeSitter
+public import Plume
+public import SwiftTreeSitter
 import TreeSitterBash
 import TreeSitterCSS
 import TreeSitterHTML

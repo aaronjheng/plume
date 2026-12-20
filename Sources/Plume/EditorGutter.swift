@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Line-number gutter for `Editor`: a fixed strip left of the scroll
 /// view, drawing one number per logical line aligned to the line's first

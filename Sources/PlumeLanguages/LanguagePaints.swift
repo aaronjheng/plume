@@ -1,6 +1,7 @@
 import AppKit
 import Plume
 import SwiftTreeSitter
+import SwiftUI
 
 /// Paint walks for the bundled bash/lua/css profiles, structured after the
 /// core package's JSON/XML/JS walks: depth-first recursion, node types

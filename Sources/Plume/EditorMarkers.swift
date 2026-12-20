@@ -1,5 +1,6 @@
-import AppKit
-import SwiftUI
+public import AppKit
+public import Foundation
+public import SwiftUI
 
 /// Severity of a host-injected marker. The raw values (hint = 1, info = 2,
 /// warning = 4, error = 8) follow the common editor severity scale, so a

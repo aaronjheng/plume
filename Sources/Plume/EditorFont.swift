@@ -1,5 +1,5 @@
-import AppKit
-import SwiftUI
+public import AppKit
+public import SwiftUI
 
 /// Font descriptor for the editor's AppKit surfaces (text views) and the
 /// SwiftUI placeholder overlay, as a single per-editor option.

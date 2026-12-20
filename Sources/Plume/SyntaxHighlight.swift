@@ -1,6 +1,7 @@
-import AppKit
-import SwiftTreeSitter
-import SwiftUI
+public import AppKit
+public import Foundation
+public import SwiftTreeSitter
+public import SwiftUI
 
 /// The package's grammar paint walks plus the generic one-shot driver,
 /// backed by tree-sitter.

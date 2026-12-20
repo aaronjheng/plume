@@ -1,5 +1,6 @@
-import AppKit
-import SwiftUI
+public import AppKit
+public import Foundation
+public import SwiftUI
 
 /// One candidate row in the suggest panel: the name to insert plus
 /// optional metadata. Hosts subclass nothing - they hand plain values.
